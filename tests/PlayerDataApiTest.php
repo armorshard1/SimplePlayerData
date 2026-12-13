@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace armorshard\simpleplayerdata;
 
+use Exception;
 use Logger;
+use PDO;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\AfterClass;
 use PHPUnit\Framework\Attributes\Before;
@@ -22,7 +24,7 @@ class PlayerDataApiTest extends TestCase {
     private static string $path;
     private static Logger $logger;
     private PlayerDataApi $api;
-    private Sqlite $db;
+    private PDO $db;
 
     #[BeforeClass]
     public static function setPathAndLogger(): void {
@@ -33,28 +35,20 @@ class PlayerDataApiTest extends TestCase {
         };
     }
 
-    #[Before(20)]
+    #[Before]
     public function setApi(): void {
         $this->api = new PlayerDataApi(self::$path, self::$logger);
         $this->db = new ReflectionProperty($this->api::class, 'db')->getValue($this->api);
     }
 
-    #[Before(10)]
-    public function startTransaction(): void {
-        $this->db->run('BEGIN;');
-    }
-
     #[After(20)]
-    public function endTransaction(): void {
-        $this->db->run('ROLLBACK;');
+    public function closeApi(): void {
+        unset($this->db, $this->api);
     }
 
     #[After(10)]
-    public function closeApi(): void {
-        if (isset($this->api)) {
-            $this->api->close();
-            unset($this->api);
-        }
+    public function deleteDb(): void {
+        unlink(self::$path);
     }
 
     #[AfterClass]
@@ -69,7 +63,9 @@ class PlayerDataApiTest extends TestCase {
     public function testCreatesEntriesOnFirstLogin(): void {
         $uuid = Uuid::fromInteger('123');
         $username = 'test';
-        $this->updatePlayerData($uuid, $username, time());
+        new ReflectionClass($this->api)
+            ->getMethod('updatePlayerData')
+            ->invoke($this->api, $uuid, $username, time());
 
         $this->assertTrue($this->api->getUuid($username)?->equals($uuid));
         $this->assertSame($this->api->getPlayerData($uuid)?->username, $username);
@@ -109,10 +105,9 @@ class PlayerDataApiTest extends TestCase {
         $username = 'test4';
 
         $stmt = $this->db->prepare('INSERT INTO UsernameData (username, uuid) VALUES (:username, :uuid)');
-        $this->db->bind($stmt, ':uuid', 'garbage', SQLITE3_BLOB);
-        $this->db->bind($stmt, ':username', $username, SQLITE3_TEXT);
-        $this->db->execute($stmt);
-        $stmt->close();
+        $stmt->bindValue(':uuid', 'garbage', PDO::PARAM_LOB);
+        $stmt->bindValue(':username', $username, PDO::PARAM_STR);
+        $stmt->execute();
 
         $uuid = $this->api->getUuid($username);
     }
@@ -122,19 +117,17 @@ class PlayerDataApiTest extends TestCase {
             'INSERT INTO PlayerData VALUES (:uuid, :username, :firstSeen, :lastSeen) '
             . 'ON CONFLICT(uuid) DO UPDATE SET username = :username, lastSeen = :lastSeen',
         );
-        $this->db->bind($stmt, ':uuid', $uuid->getBytes(), SQLITE3_BLOB);
-        $this->db->bind($stmt, ':username', $username, SQLITE3_TEXT);
-        $this->db->bind($stmt, ':firstSeen', $time, SQLITE3_INTEGER);
-        $this->db->bind($stmt, ':lastSeen', $time, SQLITE3_INTEGER);
-        $this->db->execute($stmt);
-        $stmt->close();
+        $stmt->bindValue(':uuid', $uuid->getBytes(), PDO::PARAM_LOB);
+        $stmt->bindValue(':username', $username, PDO::PARAM_STR);
+        $stmt->bindValue(':firstSeen', $time, PDO::PARAM_INT);
+        $stmt->bindValue(':lastSeen', $time, PDO::PARAM_INT);
+        $stmt->execute();
 
         $stmt2 = $this->db->prepare('INSERT INTO UsernameData VALUES (:username, :uuid) '
         . 'ON CONFLICT(username) DO UPDATE SET uuid = :uuid');
-        $this->db->bind($stmt2, ':username', $username, SQLITE3_TEXT);
-        $this->db->bind($stmt2, ':uuid', $uuid->getBytes(), SQLITE3_BLOB);
-        $this->db->execute($stmt2);
-        $stmt2->close();
+        $stmt2->bindValue(':username', $username, PDO::PARAM_STR);
+        $stmt2->bindValue(':uuid', $uuid->getBytes(), PDO::PARAM_LOB);
+        $stmt2->execute();
     }
 
     private static function tempdir(string $prefix, int $mode = 0o700) {
@@ -150,7 +143,7 @@ class PlayerDataApiTest extends TestCase {
             if ($file !== '.' && $file !== '..') {
                 $full = $src . '/' . $file;
                 if (is_dir($full)) {
-                    rrmdir($full);
+                    self::rrmdir($full);
                 } else {
                     unlink($full);
                 }

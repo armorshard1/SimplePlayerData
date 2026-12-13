@@ -35,6 +35,7 @@ final class Main extends PluginBase {
     protected function onDisable(): void {
         if (isset($this->api)) {
             $this->api->close();
+            unset($this->api);
         }
     }
 }

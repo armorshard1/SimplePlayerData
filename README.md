@@ -24,7 +24,7 @@ It has two main methods:
 - `getPlayerData(UuidInterface|string $uuidOrUsername): ?PlayerData` returns
   saved player data (or `null` if not found).
 
-Both methods throw a `PlayerDataApiException` on IO errors.
+Both methods throw a `PlayerDataException` on IO errors.
 
 The API object can be obtained like this:
 ```php

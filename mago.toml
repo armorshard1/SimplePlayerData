@@ -21,15 +21,8 @@ integrations = []
 
 [linter.rules]
 ambiguous-function-call = { enabled = true }
-literal-named-argument = { enabled = false }
-prefer-early-continue = { enabled = false }
 no-isset = { enabled = false }
 
-cyclomatic-complexity = { enabled = false }
-excessive-parameter-list = { enabled = false }
-kan-defect = { enabled = false }
-too-many-methods = { enabled = false }
-halstead = { effort-threshold = 7000 }
 no-else-clause = { enabled = false }
 
 no-fully-qualified-global-class-like = { enabled = true }
