@@ -102,6 +102,15 @@ class PlayerDataApiTest extends TestCase {
         $this->assertSame($this->api->getPlayerData($xuid)?->username, $username);
     }
 
+    public function testHugeNumberSurvivesDbRoundtrip(): void {
+        $xuid = Xuid::fromHexString('ffffffffffffffff');
+        $username = 'test';
+        $this->updatePlayerData($xuid, $username, time());
+
+        $this->assertSame($xuid->toInt(), -1);
+        $this->assertTrue($this->api->getPlayerData('test')?->xuid->equals($xuid));
+    }
+
     private function updatePlayerData(XuidInterface $xuid, string $username, int $time): void {
         $stmt = $this->db->prepare(
             'INSERT INTO PlayerData VALUES (:xuid, :username, :firstSeen, :lastSeen) '
