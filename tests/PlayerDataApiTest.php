@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace armorshard\simpleplayerdata;
 
+use armorshard\xuidlib\Xuid;
+use armorshard\xuidlib\XuidInterface;
 use Exception;
 use Logger;
 use PDO;
@@ -13,7 +15,6 @@ use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\BeforeClass;
 use PHPUnit\Framework\TestCase;
 use Ramsey\Uuid\Uuid;
-use Ramsey\Uuid\UuidInterface;
 use ReflectionClass;
 use ReflectionProperty;
 use SimpleLogger;
@@ -61,72 +62,60 @@ class PlayerDataApiTest extends TestCase {
     }
 
     public function testCreatesEntriesOnFirstLogin(): void {
-        $uuid = Uuid::fromInteger('123');
+        $xuid = Xuid::fromInt(123);
         $username = 'test';
         new ReflectionClass($this->api)
             ->getMethod('updatePlayerData')
-            ->invoke($this->api, $uuid, $username, time());
+            ->invoke($this->api, $xuid, $username, time());
 
-        $this->assertTrue($this->api->getUuid($username)?->equals($uuid));
-        $this->assertSame($this->api->getPlayerData($uuid)?->username, $username);
+        $this->assertTrue($this->api->getXuid($username)?->equals($xuid));
+        $this->assertSame($this->api->getPlayerData($xuid)?->username, $username);
     }
 
     public function testUpdatesEntriesOnNewUsername(): void {
-        $uuid = Uuid::fromInteger('123');
+        $xuid = Xuid::fromInt(123);
         $username = 'test';
-        $this->updatePlayerData($uuid, $username, time());
+        $this->updatePlayerData($xuid, $username, time());
 
         $newUsername = 'test2';
-        $this->updatePlayerData($uuid, $newUsername, time());
+        $this->updatePlayerData($xuid, $newUsername, time());
 
-        $this->assertTrue($this->api->getUuid($newUsername)?->equals($uuid));
-        $this->assertSame($this->api->getPlayerData($uuid)?->username, $newUsername);
+        $this->assertTrue($this->api->getXuid($newUsername)?->equals($xuid));
+        $this->assertSame($this->api->getPlayerData($xuid)?->username, $newUsername);
     }
 
     public function testReturnsCorrectDataEntry(): void {
-        $uuid = Uuid::fromInteger('123');
+        $xuid = Xuid::fromInt(123);
         $username = 'test';
-        $this->updatePlayerData($uuid, $username, time());
+        $this->updatePlayerData($xuid, $username, time());
 
-        $uuid = Uuid::fromInteger('123');
+        $xuid = Xuid::fromInt(123);
         $username = 'test2';
-        $this->updatePlayerData($uuid, $username, time());
+        $this->updatePlayerData($xuid, $username, time());
 
-        $uuid = Uuid::fromInteger('1234');
+        $xuid = Xuid::fromInt(1234);
         $username = 'test3';
-        $this->updatePlayerData($uuid, $username, time());
+        $this->updatePlayerData($xuid, $username, time());
 
-        $this->assertTrue($this->api->getUuid($username)?->equals($uuid));
-        $this->assertSame($this->api->getPlayerData($uuid)?->username, $username);
+        $this->assertTrue($this->api->getXuid($username)?->equals($xuid));
+        $this->assertSame($this->api->getPlayerData($xuid)?->username, $username);
     }
 
-    public function testErrorsOnInvalidUuidInDatabase(): void {
-        $this->expectException(PlayerDataException::class);
-        $username = 'test4';
-
-        $stmt = $this->db->prepare('INSERT INTO UsernameData (username, uuid) VALUES (:username, :uuid)');
-        $stmt->bindValue(':uuid', 'garbage', PDO::PARAM_LOB);
-        $stmt->bindValue(':username', $username, PDO::PARAM_STR);
-        $stmt->execute();
-
-        $uuid = $this->api->getUuid($username);
-    }
-
-    private function updatePlayerData(UuidInterface $uuid, string $username, int $time): void {
+    private function updatePlayerData(XuidInterface $xuid, string $username, int $time): void {
         $stmt = $this->db->prepare(
-            'INSERT INTO PlayerData VALUES (:uuid, :username, :firstSeen, :lastSeen) '
-            . 'ON CONFLICT(uuid) DO UPDATE SET username = :username, lastSeen = :lastSeen',
+            'INSERT INTO PlayerData VALUES (:xuid, :username, :firstSeen, :lastSeen) '
+            . 'ON CONFLICT(xuid) DO UPDATE SET username = :username, lastSeen = :lastSeen',
         );
-        $stmt->bindValue(':uuid', $uuid->getBytes(), PDO::PARAM_LOB);
+        $stmt->bindValue(':xuid', $xuid->toInt(), PDO::PARAM_INT);
         $stmt->bindValue(':username', $username, PDO::PARAM_STR);
         $stmt->bindValue(':firstSeen', $time, PDO::PARAM_INT);
         $stmt->bindValue(':lastSeen', $time, PDO::PARAM_INT);
         $stmt->execute();
 
-        $stmt2 = $this->db->prepare('INSERT INTO UsernameData VALUES (:username, :uuid) '
-        . 'ON CONFLICT(username) DO UPDATE SET uuid = :uuid');
+        $stmt2 = $this->db->prepare('INSERT INTO UsernameData VALUES (:username, :xuid) '
+        . 'ON CONFLICT(username) DO UPDATE SET xuid = :xuid');
         $stmt2->bindValue(':username', $username, PDO::PARAM_STR);
-        $stmt2->bindValue(':uuid', $uuid->getBytes(), PDO::PARAM_LOB);
+        $stmt2->bindValue(':xuid', $xuid->toInt(), PDO::PARAM_INT);
         $stmt2->execute();
     }
 

@@ -3,7 +3,7 @@
 A lightweight PocketMine‑MP plugin that stores basic player information in a
 single SQLite3 database:
 
-- **UUID** (index)
+- **XUID** (index)
 - Last known username
 - First‑seen timestamp
 - Last‑seen timestamp  
@@ -18,10 +18,10 @@ storage.
 SimplePlayerData provides a simple API in the [PlayerDataApi
 class](https://github.com/armorshard1/SimplePlayerData/blob/master/src/PlayerDataApi.php).
 It has two main methods:
-- `getUuid(string $username): ?UuidInterface` returns the UUID of the player
+- `getXuid(string $username): ?XuidInterface` returns the XUID of the player
   with the given username, or `null` if that username was never seen on the
   server.
-- `getPlayerData(UuidInterface|string $uuidOrUsername): ?PlayerData` returns
+- `getPlayerData(XuidInterface|string $xuidOrUsername): ?PlayerData` returns
   saved player data (or `null` if not found).
 
 Both methods throw a `PlayerDataException` on IO errors.

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace armorshard\simpleplayerdata;
 
+use pocketmine\plugin\DisablePluginException;
 use pocketmine\plugin\PluginBase;
+use pocketmine\ServerProperties;
 use pocketmine\YmlServerProperties;
 use Symfony\Component\Filesystem\Path;
 
@@ -18,6 +20,11 @@ final class Main extends PluginBase {
     }
 
     protected function onLoad(): void {
+        if (!$this->getServer()->requiresAuthentication()) {
+            $this->getLogger()->emergency(sprintf('Server property "%s" is disabled', ServerProperties::XBOX_AUTH));
+            $this->getLogger()->emergency(sprintf('%s assumes all players are authenticated', $this->getName()));
+            throw new DisablePluginException();
+        }
         if ($this->getServer()->shouldSavePlayerData()) {
             $this->getLogger()->warning(sprintf(
                 'Server property "%s" is enabled',
@@ -25,7 +32,7 @@ final class Main extends PluginBase {
             ));
             $this->getLogger()->warning('Disable it from the pocketmine.yml file');
         }
-        $this->api = new PlayerDataApi(Path::join($this->getDataFolder(), 'players.db'), $this->getLogger());
+        $this->api = new PlayerDataApi(Path::join($this->getDataFolder(), 'players-v2.db'), $this->getLogger());
     }
 
     protected function onEnable(): void {

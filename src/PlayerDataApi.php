@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace armorshard\simpleplayerdata;
 
 use armorshard\tsarray\TsArray;
+use armorshard\xuidlib\Xuid;
+use armorshard\xuidlib\XuidInterface;
 use Closure;
 use Exception;
 use InvalidArgumentException;
@@ -16,84 +18,83 @@ use PDOStatement;
 use pocketmine\event\EventPriority;
 use pocketmine\event\player\PlayerLoginEvent;
 use pocketmine\plugin\PluginBase;
-use Ramsey\Uuid\Uuid;
-use Ramsey\Uuid\UuidInterface;
 use UnexpectedValueException;
 
 use function array_key_first;
-use function count;
 use function is_string;
 use function sprintf;
 use function time;
 
 final class PlayerDataApi {
     private PDO $db;
-    private PDOStatement $selectUuidStmt;
+    private PDOStatement $selectXuidStmt;
     private PDOStatement $selectDataStmt;
     private PDOStatement $insertPlayerDataStmt;
     private PDOStatement $insertUsernameDataStmt;
 
     /**
-     * Get the UUID last associated with the given username.
+     * Get the XUID last associated with the given username.
      *
-     * @return ?UuidInterface The UUID or null if not found.
+     * @return ?XuidInterface The XUID or null if not found.
      *
      * @throws PlayerDataException When database operations fail.
      */
-    public function getUuid(string $username): ?UuidInterface {
+    public function getXuid(string $username): ?XuidInterface {
         try {
-            $this->selectUuidStmt->execute([':username' => $username]);
-            $rows = $this->selectUuidStmt->fetchAll(PDO::FETCH_ASSOC);
-            if (count($rows) === 0) {
-                return null;
+            $this->selectXuidStmt->execute([':username' => $username]);
+            $rows = $this->selectXuidStmt->fetchAll(PDO::FETCH_ASSOC);
+            if (($k = array_key_first($rows)) !== null) {
+                return Xuid::fromInt(TsArray::getInt($rows[$k], 'xuid'));
             }
-            $row = $rows[array_key_first($rows)];
-            return Uuid::fromBytes(TsArray::getString($row, 'uuid'));
+            return null;
         } catch (PDOException|OutOfBoundsException|UnexpectedValueException|InvalidArgumentException $e) {
             throw new PlayerDataException(
-                sprintf('Failed to retrieve UUID for "%s": %s', $username, $e->getMessage()),
+                sprintf('Failed to retrieve XUID for "%s": %s', $username, $e->getMessage()),
                 previous: $e,
             );
         } finally {
-            self::stfu($this->selectUuidStmt->closeCursor(...));
+            self::stfu($this->selectXuidStmt->closeCursor(...));
         }
     }
 
     /**
      * Get saved player data.
      *
-     * @param UuidInterface|string $uuidOrUsername The UUID or username of the player.
+     * @param XuidInterface|string $xuidOrUsername The XUID or username of the player.
+     *
+     * @return ?PlayerData The {@see PlayerData} object for the given player or null if
+     * the player was never seen on the server.
      *
      * @throws PlayerDataException When database operations fail.
      */
-    public function getPlayerData(UuidInterface|string $uuidOrUsername): ?PlayerData {
-        if (is_string($uuidOrUsername)) {
+    public function getPlayerData(XuidInterface|string $xuidOrUsername): ?PlayerData {
+        if (is_string($xuidOrUsername)) {
             //username
-            $uuid = $this->getUuid($uuidOrUsername)?->getBytes();
-            if ($uuid === null) {
+            $xuid = $this->getXuid($xuidOrUsername)?->toInt();
+            if ($xuid === null) {
                 return null;
             }
         } else {
-            //uuid
-            $uuid = $uuidOrUsername->getBytes();
+            //xuid
+            $xuid = $xuidOrUsername->toInt();
         }
         try {
-            $this->selectDataStmt->bindValue(':uuid', $uuid, PDO::PARAM_LOB);
+            $this->selectDataStmt->bindValue(':xuid', $xuid, PDO::PARAM_INT);
             $this->selectDataStmt->execute();
             $rows = $this->selectDataStmt->fetchAll(PDO::FETCH_ASSOC);
-            if (count($rows) === 0) {
-                return null;
+            if (($k = array_key_first($rows)) !== null) {
+                $row = $rows[$k];
+                return new PlayerData(
+                    Xuid::fromInt(TsArray::getInt($row, 'xuid')),
+                    TsArray::getString($row, 'username'),
+                    TsArray::getInt($row, 'firstSeen'),
+                    TsArray::getInt($row, 'lastSeen'),
+                );
             }
-            $row = $rows[array_key_first($rows)];
-            return new PlayerData(
-                Uuid::fromBytes(TsArray::getString($row, 'uuid')),
-                TsArray::getString($row, 'username'),
-                TsArray::getInt($row, 'firstSeen'),
-                TsArray::getInt($row, 'lastSeen'),
-            );
+            return null;
         } catch (PDOException|OutOfBoundsException|UnexpectedValueException|InvalidArgumentException $e) {
             throw new PlayerDataException(
-                sprintf('Failed to get player data for "%s": %s', (string) $uuidOrUsername, $e->getMessage()),
+                sprintf('Failed to get player data for "%s": %s', (string) $xuidOrUsername, $e->getMessage()),
                 previous: $e,
             );
         } finally {
@@ -120,22 +121,22 @@ final class PlayerDataApi {
         $db = new PDO(sprintf('sqlite:%s', $dbpath));
         $db->exec(
             'CREATE TABLE IF NOT EXISTS PlayerData '
-            . '(uuid BLOB NOT NULL PRIMARY KEY, username TEXT COLLATE NOCASE NOT NULL, firstSeen INT NOT NULL, lastSeen INT NOT NULL)',
+            . '(xuid INT NOT NULL PRIMARY KEY, username TEXT COLLATE NOCASE NOT NULL, firstSeen INT NOT NULL, lastSeen INT NOT NULL)',
         );
         $db->exec(
-            'CREATE TABLE IF NOT EXISTS UsernameData (username TEXT COLLATE NOCASE NOT NULL PRIMARY KEY, uuid BLOB NOT NULL)',
+            'CREATE TABLE IF NOT EXISTS UsernameData (username TEXT COLLATE NOCASE NOT NULL PRIMARY KEY, xuid INTEGER NOT NULL)',
         );
         $db->exec('PRAGMA journal_mode=WAL');
         $db->exec('PRAGMA synchronous=NORMAL');
 
-        $this->selectUuidStmt = $db->prepare('SELECT uuid FROM UsernameData WHERE username = :username');
-        $this->selectDataStmt = $db->prepare('SELECT * FROM PlayerData WHERE uuid = :uuid');
+        $this->selectXuidStmt = $db->prepare('SELECT xuid FROM UsernameData WHERE username = :username');
+        $this->selectDataStmt = $db->prepare('SELECT * FROM PlayerData WHERE xuid = :xuid');
         $this->insertPlayerDataStmt = $db->prepare(
-            'INSERT INTO PlayerData VALUES (:uuid, :username, :firstSeen, :lastSeen) '
-            . 'ON CONFLICT(uuid) DO UPDATE SET username = :username, lastSeen = :lastSeen',
+            'INSERT INTO PlayerData VALUES (:xuid, :username, :firstSeen, :lastSeen) '
+            . 'ON CONFLICT(xuid) DO UPDATE SET username = :username, lastSeen = :lastSeen',
         );
-        $this->insertUsernameDataStmt = $db->prepare('INSERT INTO UsernameData VALUES (:username, :uuid) '
-        . 'ON CONFLICT(username) DO UPDATE SET uuid = :uuid');
+        $this->insertUsernameDataStmt = $db->prepare('INSERT INTO UsernameData VALUES (:username, :xuid) '
+        . 'ON CONFLICT(username) DO UPDATE SET xuid = :xuid');
         $this->db = $db;
     }
 
@@ -150,20 +151,27 @@ final class PlayerDataApi {
     }
 
     private function handleLogin(PlayerLoginEvent $ev): void {
-        $this->updatePlayerData($ev->getPlayer()->getUniqueId(), $ev->getPlayer()->getName(), time());
+        if (!$ev->getPlayer()->isAuthenticated()) {
+            $this->logger->alert(sprintf(
+                'Player "%s" is not authenticated. Data not saved.',
+                $ev->getPlayer()->getName(),
+            ));
+            return;
+        }
+        $this->updatePlayerData(Xuid::fromDecString($ev->getPlayer()->getXuid()), $ev->getPlayer()->getName(), time());
     }
 
-    private function updatePlayerData(UuidInterface $uuid, string $username, int $time): void {
+    private function updatePlayerData(XuidInterface $xuid, string $username, int $time): void {
         try {
             $this->db->beginTransaction();
 
-            $this->insertPlayerDataStmt->bindValue(':uuid', $uuid->getBytes(), PDO::PARAM_LOB);
+            $this->insertPlayerDataStmt->bindValue(':xuid', $xuid->toInt(), PDO::PARAM_INT);
             $this->insertPlayerDataStmt->bindValue(':username', $username, PDO::PARAM_STR);
             $this->insertPlayerDataStmt->bindValue(':firstSeen', $time, PDO::PARAM_INT);
             $this->insertPlayerDataStmt->bindValue(':lastSeen', $time, PDO::PARAM_INT);
             $this->insertPlayerDataStmt->execute();
 
-            $this->insertUsernameDataStmt->bindValue(':uuid', $uuid->getBytes(), PDO::PARAM_LOB);
+            $this->insertUsernameDataStmt->bindValue(':xuid', $xuid->toInt(), PDO::PARAM_INT);
             $this->insertUsernameDataStmt->bindValue(':username', $username, PDO::PARAM_STR);
             $this->insertUsernameDataStmt->execute();
 
@@ -171,9 +179,9 @@ final class PlayerDataApi {
         } catch (PDOException $e) {
             self::stfu($this->db->rollBack(...));
             $this->logger->critical(sprintf(
-                'Cannot update players.db (username=%s uuid=%s): %s',
+                'Cannot update players.db (username="%s" xuid=%s): %s',
                 $username,
-                $uuid->toString(),
+                $xuid->toDecString(),
                 $e->getMessage(),
             ));
             $this->logger->logException($e);
@@ -185,7 +193,7 @@ final class PlayerDataApi {
      */
     public function close(): void {
         unset(
-            $this->selectUuidStmt,
+            $this->selectXuidStmt,
             $this->selectDataStmt,
             $this->insertPlayerDataStmt,
             $this->insertUsernameDataStmt,
