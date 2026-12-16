@@ -44,6 +44,7 @@ class PlayerDataApiTest extends TestCase {
 
     #[After(20)]
     public function closeApi(): void {
+        $this->api->close();
         unset($this->db, $this->api);
     }
 
