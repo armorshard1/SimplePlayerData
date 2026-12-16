@@ -18,6 +18,7 @@ use PDOStatement;
 use pocketmine\event\EventPriority;
 use pocketmine\event\player\PlayerLoginEvent;
 use pocketmine\plugin\PluginBase;
+use ReflectionException;
 use UnexpectedValueException;
 
 use function array_key_first;
@@ -42,6 +43,7 @@ final class PlayerDataApi {
     public function getXuid(string $username): ?XuidInterface {
         try {
             $this->selectXuidStmt->execute([':username' => $username]);
+            /** @var array<array<mixed>> */
             $rows = $this->selectXuidStmt->fetchAll(PDO::FETCH_ASSOC);
             if (($k = array_key_first($rows)) !== null) {
                 return Xuid::fromInt(TsArray::getInt($rows[$k], 'xuid'));
@@ -81,6 +83,7 @@ final class PlayerDataApi {
         try {
             $this->selectDataStmt->bindValue(':xuid', $xuid, PDO::PARAM_INT);
             $this->selectDataStmt->execute();
+            /** @var array<array<mixed>> */
             $rows = $this->selectDataStmt->fetchAll(PDO::FETCH_ASSOC);
             if (($k = array_key_first($rows)) !== null) {
                 $row = $rows[$k];
@@ -102,6 +105,9 @@ final class PlayerDataApi {
         }
     }
 
+    /**
+     * @param Closure(): mixed $f
+     */
     private static function stfu(Closure $f): void {
         try {
             $f();
@@ -142,6 +148,7 @@ final class PlayerDataApi {
 
     /**
      * @internal Do not use in plugins.
+     * @throws ReflectionException
      */
     public function registerEvents(PluginBase $plugin): void {
         $plugin
@@ -158,7 +165,21 @@ final class PlayerDataApi {
             ));
             return;
         }
-        $this->updatePlayerData(Xuid::fromDecString($ev->getPlayer()->getXuid()), $ev->getPlayer()->getName(), time());
+        try {
+            $this->updatePlayerData(
+                Xuid::fromDecString($ev->getPlayer()->getXuid()),
+                $ev->getPlayer()->getName(),
+                time(),
+            );
+        } catch (InvalidArgumentException $e) {
+            $this->logger->alert(sprintf(
+                'Unable to parse XUID "%s" for player "%s": %s',
+                $ev->getPlayer()->getXuid(),
+                $ev->getPlayer()->getName(),
+                $e->getMessage(),
+            ));
+            $this->logger->logException($e);
+        }
     }
 
     private function updatePlayerData(XuidInterface $xuid, string $username, int $time): void {

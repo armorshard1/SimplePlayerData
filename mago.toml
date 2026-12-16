@@ -28,3 +28,25 @@ no-else-clause = { enabled = false }
 no-fully-qualified-global-class-like = { enabled = true }
 no-fully-qualified-global-constant = { enabled = true }
 no-fully-qualified-global-function = { enabled = true }
+
+[analyzer]
+# https://mago.carthage.software/latest/en/tools/analyzer/configuration-reference/#strict-mode
+find-unused-expressions = true
+find-unused-definitions = true
+find-overly-wide-return-types = true
+find-overly-wide-throw-types = true
+analyze-dead-code = true
+check-throws = true
+check-dead-catch = true
+check-missing-override = true
+find-unused-parameters = true
+check-missing-type-hints = true
+check-closure-missing-type-hints = true
+check-arrow-function-missing-type-hints = true
+enforce-class-finality = true
+require-api-or-internal = true
+check-experimental = true
+strict-list-index-checks = true
+strict-array-index-existence = true
+no-boolean-literal-comparison = true
+trust-existence-checks = false

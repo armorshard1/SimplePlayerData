@@ -7,6 +7,7 @@ namespace armorshard\simpleplayerdata;
 use armorshard\xuidlib\Xuid;
 use DateTimeImmutable;
 use InvalidArgumentException;
+use Override;
 use pocketmine\command\Command;
 use pocketmine\command\CommandSender;
 use pocketmine\player\Player;
@@ -28,6 +29,7 @@ final class PlayerDataCommand extends Command {
         $this->setPermission('simpleplayerdata.command.playerdata');
     }
 
+    #[Override]
     public function execute(CommandSender $sender, string $commandLabel, array $args): void {
         $usage =
             'Usage:'
@@ -62,7 +64,12 @@ final class PlayerDataCommand extends Command {
                     $sender->sendMessage(C::RED . 'Unable to parse XUID');
                     return;
                 }
-                $data = $this->api->getPlayerData($xuid);
+                try {
+                    $data = $this->api->getPlayerData($xuid);
+                } catch (PlayerDataException $e) {
+                    $sender->sendMessage(C::RED . $e->getMessage());
+                    return;
+                }
                 if ($data === null) {
                     $sender->sendMessage(C::RED . 'Not found');
                     return;
@@ -79,7 +86,12 @@ final class PlayerDataCommand extends Command {
                     $sender->sendMessage(C::RED . 'Username is not valid');
                     return;
                 }
-                $data = $this->api->getPlayerData($usernameArg);
+                try {
+                    $data = $this->api->getPlayerData($usernameArg);
+                } catch (PlayerDataException $e) {
+                    $sender->sendMessage(C::RED . $e->getMessage());
+                    return;
+                }
                 if ($data === null) {
                     $sender->sendMessage(C::RED . 'Not found');
                     return;
